@@ -32,10 +32,10 @@ def validar_entrada(texto: str) -> str:
 
 
 def consultar_gemini(relato_seguro: str, api_key: str) -> str:
-    """Envia o relato anonimizado para a API REST do Gemini e retorna os guias gerados."""
+    """Envia o relato anonimizado para a API REST do Gemini com fallback em caso de 503."""
     dominio = "https://generativelanguage." + "googleapis.com"
-    caminho = "/v1beta/models/gemini-flash-latest:generateContent"
-    url = dominio + caminho
+    modelos = ["gemini-flash-latest", "gemini-flash-lite-latest", "gemini-3.5-flash"]
+
 
     headers = {
         "Content-Type": "application/json",
@@ -55,14 +55,20 @@ def consultar_gemini(relato_seguro: str, api_key: str) -> str:
         "contents": [{"parts": [{"text": f"Observações técnicas: {relato_seguro}"}]}],
         "generationConfig": {
             "temperature": 0.3,
-            "maxOutputTokens": 1200
+            "maxOutputTokens": 4096
         }
     }
 
-    resposta = requests.post(url, headers=headers, json=payload, timeout=30)
-    resposta.raise_for_status()
+    ultima_resposta = None
+    for modelo in modelos:
+        url = f"{dominio}/v1beta/models/{modelo}:generateContent"
+        resposta = requests.post(url, headers=headers, json=payload, timeout=30)
+        ultima_resposta = resposta
+        if resposta.status_code not in (404, 503):
+            break
 
-    dados = resposta.json()
+    ultima_resposta.raise_for_status()
+    dados = ultima_resposta.json()
     try:
         return dados["candidates"][0]["content"]["parts"][0]["text"]
     except (KeyError, IndexError) as erro:
